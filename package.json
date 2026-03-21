@@ -22,9 +22,13 @@
     "@capacitor/android": "^5.5.1",
     "@capacitor/cli": "^5.5.1",
     "@capacitor/core": "^5.5.1",
+    "@capacitor/filesystem": "^5.2.2",
     "@capacitor/preferences": "^5.0.8",
+    "@capacitor/share": "^5.0.8",
     "@ionic/angular": "^7.8.6",
     "@ionic/core": "^7.8.6",
+    "date-fns": "^2.30.0",
+    "jspdf": "^4.2.1",
     "rxjs": "~7.5.0",
     "tslib": "^2.3.0",
     "zone.js": "~0.12.0"

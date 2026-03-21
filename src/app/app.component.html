@@ -8,6 +8,18 @@
   <ion-content class="ion-padding">
     <form [formGroup]="myForm" (ngSubmit)="onSubmit(myForm)">
       <ion-list>
+        <!-- Interest Type (pill selector) -->
+        <ion-item class="interest-type-item">
+          <ion-segment formControlName="interestType" class="interest-type-segment">
+            <ion-segment-button value="simple">
+              <ion-label>Simple</ion-label>
+            </ion-segment-button>
+            <ion-segment-button value="compound">
+              <ion-label>Compound</ion-label>
+            </ion-segment-button>
+          </ion-segment>
+        </ion-item>
+
         <!-- Principal Amount -->
         <ion-item>
           <ion-label position="stacked">Principal Amount</ion-label>
@@ -43,7 +55,7 @@
 
         <!-- From Date -->
         <ion-item>
-          <ion-label position="stacked">From Date</ion-label>
+          <ion-label position="stacked">From Date (dd-mm-yyyy)</ion-label>
           <ion-input
             type="date"
             formControlName="fromDate">
@@ -58,7 +70,7 @@
 
         <!-- To Date -->
         <ion-item>
-          <ion-label position="stacked">To Date</ion-label>
+          <ion-label position="stacked">To Date (dd-mm-yyyy)</ion-label>
           <ion-input
             type="date"
             formControlName="toDate">
@@ -69,6 +81,11 @@
           <ion-text color="danger">
             <small>Please provide a valid date.</small>
           </ion-text>
+        </ion-item>
+        <!-- Include end date toggle -->
+        <ion-item lines="none">
+          <ion-label>Include end date in calculation</ion-label>
+          <ion-toggle formControlName="includeEndDate" slot="end"></ion-toggle>
         </ion-item>
       </ion-list>
 
@@ -86,13 +103,21 @@
       <ion-card-header>
         <div style="display: flex; justify-content: space-between; align-items: center;">
           <ion-card-title>Calculation History</ion-card-title>
-          <ion-button
-            fill="clear"
-            size="small"
-            color="danger"
-            (click)="clearHistory()">
-            Clear
-          </ion-button>
+          <div style="display: flex; align-items: center;">
+            <ion-button
+              fill="clear"
+              size="small"
+              (click)="shareHistoryAsPdf()">
+              <ion-icon slot="icon-only" name="share-outline"></ion-icon>
+            </ion-button>
+            <ion-button
+              fill="clear"
+              size="small"
+              color="danger"
+              (click)="clearHistory()">
+              <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+            </ion-button>
+          </div>
         </div>
       </ion-card-header>
       <ion-card-content>
@@ -100,7 +125,12 @@
           <ion-item *ngFor="let result of calculationResults; trackBy: trackByDate">
             <ion-label>
               <h3>{{result.date}}</h3>
-              <p>Principal: ₹{{result.principalAmount}} <br>Duration: {{result.duration}}</p>
+              <p>
+                Principal: ₹{{result.principalAmount}}
+                <br>Duration: {{result.duration}}
+                <span *ngIf="result.interestType"> ({{result.interestType}})</span>
+                <span *ngIf="result.includeEndDate"> +end</span>
+              </p>
             </ion-label>
             <ion-label slot="end" class="ion-text-end">
               <h3>₹{{result.total}}</h3>

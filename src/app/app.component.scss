@@ -15,6 +15,33 @@ ion-item {
   margin-bottom: 8px;
 }
 
+.interest-type-item {
+  --inner-padding-end: 0;
+}
+
+.interest-type-segment {
+  width: 100%;
+  --border-radius: 999px; // "rounded eye"
+  --background: var(--ion-color-light);
+
+  /* Remove the selected underline indicator */
+  --indicator-color: transparent;
+  --indicator-height: 0px;
+}
+
+.interest-type-segment ion-segment-button {
+  --border-radius: 999px;
+  border: 1px solid var(--ion-color-light-shade);
+}
+
+.interest-type-segment ion-segment-button.segment-button-checked {
+  border: 1px solid var(--ion-color-primary);
+
+  /* Remove the selected underline indicator */
+  --indicator-color: transparent;
+  --indicator-height: 0px;
+}
+
 ion-input {
   --padding-start: 12px;
   --padding-end: 12px;
@@ -24,8 +51,6 @@ ion-input {
 
 ion-button {
   --border-radius: 8px;
-  margin-top: 16px;
-  margin-bottom: 16px;
 }
 
 ion-card {
@@ -36,10 +61,6 @@ ion-card {
 
 ion-card-header {
   padding-bottom: 8px;
-  
-  div {
-    width: 100%;
-  }
 }
 
 ion-card-title {
@@ -66,13 +87,13 @@ ion-label h2 {
 
 // Ensure proper spacing for mobile
 ion-item[color="light"] {
-  margin-top: 8px;
+  margin-top: 4px;
   border-top: 1px solid var(--ion-color-light-shade);
 }
 
 // Touch-friendly spacing
 .ion-margin-top {
-  margin-top: 16px;
+  margin-top: 4px;
 }
 
 // Responsive text alignment

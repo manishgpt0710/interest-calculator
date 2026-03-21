@@ -1,7 +1,12 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { StorageService, CalculationResult } from './services/storage.service';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { jsPDF } from 'jspdf';
+import { StorageService } from './services/storage.service';
+import { CalculationResult, InterestType, TimeDifference } from './models';
 
 @Component({
   selector: 'app-root',
@@ -40,20 +45,25 @@ export class AppComponent implements OnInit {
     this.duration = '';
     const formValue = form.value;
 
+    const includeEndDate = Boolean(formValue.includeEndDate);
+    const interestType: InterestType = (formValue.interestType as InterestType) || 'compound';
+
+    const fromDate = this.toDateOnly(new Date(formValue.fromDate));
+    const toDateRaw = this.toDateOnly(new Date(formValue.toDate));
+    const toDate = includeEndDate ? this.addDays(toDateRaw, 1) : toDateRaw;
+
     const timeDiff: TimeDifference = this.calcDuration(
-      new Date(formValue.fromDate),
-      new Date(formValue.toDate)
+      fromDate,
+      toDate
     );
 
-    if (timeDiff.years > 0) this.duration += timeDiff.years + "/";
-    if (timeDiff.months > 0) this.duration += timeDiff.months + "/";
-    this.duration += timeDiff.days;
+    if (timeDiff.years > 0) this.duration += timeDiff.years + "Y/";
+    if (timeDiff.months > 0) this.duration += timeDiff.months + "M/";
+    this.duration += timeDiff.days + "Days";
 
-    this.interest = this.calculateInterest(
-      formValue.principalAmount,
-      formValue.rate,
-      timeDiff
-    );
+    this.interest = interestType === 'simple'
+      ? this.calculateSimpleInterest(formValue.principalAmount, formValue.rate, timeDiff)
+      : this.calculateCompoundInterest(formValue.principalAmount, formValue.rate, timeDiff);
 
     // Create calculation result
     const result: CalculationResult = {
@@ -61,7 +71,10 @@ export class AppComponent implements OnInit {
       duration: this.duration,
       interestAmount: this.interest - formValue.principalAmount,
       total: this.interest,
-      date: formValue.fromDate
+      date: formValue.fromDate,
+      toDate: formValue.toDate,
+      interestType,
+      includeEndDate
     };
 
     // Add to results array
@@ -82,6 +95,91 @@ export class AppComponent implements OnInit {
     this.cdr.markForCheck();
   }
 
+  async shareHistoryAsPdf() {
+    if (!this.calculationResults.length) {
+      return;
+    }
+
+    try {
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 40;
+      const maxWidth = pageWidth - (margin * 2);
+      const lineHeight = 16;
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(16);
+      doc.text('Interest Calculator - Calculation History', margin, 50);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(11);
+      doc.text(`Generated: ${new Date().toLocaleString()}`, margin, 70);
+
+      let y = 100;
+
+      const lines: string[] = [
+        `Grand Total: ${this.grandTotal} (Interest: ${this.interestTotal})`,
+        ''
+      ];
+
+      for (const r of this.calculationResults) {
+        const meta = [
+          r.interestType ?? 'compound',
+          r.includeEndDate ? 'include end date' : 'exclude end date'
+        ].join(', ');
+
+        lines.push(
+          `From: ${r.date}${r.toDate ? `  To: ${r.toDate}` : ''}`,
+          `Principal: ₹${r.principalAmount}  Duration: ${r.duration}  (${meta})`,
+          `Interest: ₹${r.interestAmount}  Total: ₹${r.total}`,
+          '—'
+        );
+      }
+
+      for (const block of lines) {
+        const wrapped = doc.splitTextToSize(block, maxWidth);
+        for (const w of wrapped) {
+          if (y > pageHeight - margin) {
+            doc.addPage();
+            y = margin;
+          }
+          doc.text(w, margin, y);
+          y += lineHeight;
+        }
+      }
+
+      // Web fallback: open PDF in a new tab.
+      if (Capacitor.getPlatform() === 'web') {
+        const blob = doc.output('blob');
+        const url = URL.createObjectURL(blob);
+        window.open(url, '_blank');
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        return;
+      }
+
+      // Native: write to cache and share via OS share sheet.
+      const fileName = `interest-history-${Date.now()}.pdf`;
+      const dataUri = doc.output('datauristring');
+      const base64 = dataUri.split(',')[1] ?? '';
+
+      const writeResult = await Filesystem.writeFile({
+        path: fileName,
+        data: base64,
+        directory: Directory.Cache
+      });
+
+      await Share.share({
+        title: 'Interest calculation history',
+        text: 'Sharing interest calculation history PDF.',
+        url: writeResult.uri
+      });
+    } catch (error) {
+      console.error('Error sharing PDF:', error);
+    }
+  }
+
   // TrackBy function for *ngFor optimization
   trackByDate(index: number, result: CalculationResult): string {
     return `${result.date}-${index}`;
@@ -91,10 +189,12 @@ export class AppComponent implements OnInit {
   private initializeForm() {
     const todayStr = this.datePipe.transform(this.today, "yyyy-MM-dd", "IST", "en-US") || '';
     this.myForm = this.formBuilder.group({
+      interestType: ['compound', Validators.required],
       principalAmount: [10000, Validators.required],
-      rate: ['0.80', Validators.required],
+      rate: ['1', Validators.required],
       fromDate: [todayStr, Validators.required],
-      toDate: [todayStr, Validators.required]
+      toDate: [todayStr, Validators.required],
+      includeEndDate: [true]
     });
   }
 
@@ -129,7 +229,7 @@ export class AppComponent implements OnInit {
     }
   }
 
-  private calculateInterest(pa: number, r: number, timeDiff: TimeDifference): number {
+  private calculateCompoundInterest(pa: number, r: number, timeDiff: TimeDifference): number {
     if (timeDiff.years === 0 && timeDiff.months === 0 && timeDiff.days === 0) {
       return pa;
     }
@@ -140,24 +240,46 @@ export class AppComponent implements OnInit {
     }
 
     // Calculate interest for remaining months and days
-    if (timeDiff.years === 0 && timeDiff.months === 0) {
-      pa += Math.round(pa * r / 100);
-    } else {
-      pa += Math.round(pa * r * timeDiff.months / 100) +
-            Math.round(pa * r * timeDiff.days / 3000);
-    }
+    const result = Math.round(pa * r * timeDiff.months / 100) +
+      Math.round(pa * r * timeDiff.days / 3000);
 
-    return pa;
+    return pa + result;
   }
 
-  private calcDuration(startDate: Date, endDate: Date): TimeDifference {
-    const startYear = startDate.getFullYear();
-    const startMonth = startDate.getMonth();
-    const startDay = startDate.getDate();
+  private calculateSimpleInterest(pa: number, r: number, timeDiff: TimeDifference): number {
+    if (timeDiff.years === 0 && timeDiff.months === 0 && timeDiff.days === 0) {
+      return pa;
+    }
 
-    const endYear = endDate.getFullYear();
-    const endMonth = endDate.getMonth();
-    const endDay = endDate.getDate();
+    const totalMonths = (timeDiff.years * 12) + timeDiff.months;
+    const interestForMonths = totalMonths > 0 ? Math.round(pa * r * totalMonths / 100) : 0;
+    const interestForDays = timeDiff.days > 0 ? Math.round(pa * r * timeDiff.days / 3000) : 0; // 30-day month convention
+
+    return pa + interestForMonths + interestForDays;
+  }
+
+  private toDateOnly(date: Date): Date {
+    const d = new Date(date);
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }
+
+  private addDays(date: Date, days: number): Date {
+    const d = new Date(date);
+    d.setDate(d.getDate() + days);
+    return d;
+  }
+
+  public calcDuration(start: Date, end: Date): TimeDifference {
+    if (end < start) [start, end] = [end, start];
+
+    const startYear = start.getFullYear();
+    const startMonth = start.getMonth();
+    const startDay = start.getDate();
+
+    const endYear = end.getFullYear();
+    const endMonth = end.getMonth();
+    const endDay = end.getDate();
 
     let yearDiff = endYear - startYear;
     let monthDiff = endMonth - startMonth;
@@ -177,10 +299,4 @@ export class AppComponent implements OnInit {
 
     return { years: yearDiff, months: monthDiff, days: dayDiff };
   }
-}
-
-export class TimeDifference {
-  public years!: number;
-  public months!: number;
-  public days!: number;
 }

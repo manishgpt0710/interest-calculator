@@ -1,13 +1,6 @@
 import { Injectable } from '@angular/core';
 import { Preferences } from '@capacitor/preferences';
-
-export interface CalculationResult {
-  principalAmount: number;
-  duration: string;
-  interestAmount: number;
-  total: number;
-  date: string;
-}
+import { CalculationResult } from '../models';
 
 const STORAGE_KEY = 'calculation_history';
 const TOTALS_KEY = 'calculation_totals';
@@ -16,7 +9,7 @@ const TOTALS_KEY = 'calculation_totals';
   providedIn: 'root'
 })
 export class StorageService {
-  
+
   /**
    * Save calculation history to local storage
    */
