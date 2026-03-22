@@ -1,12 +1,10 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { Capacitor } from '@capacitor/core';
-import { Directory, Filesystem } from '@capacitor/filesystem';
-import { Share } from '@capacitor/share';
-import { jsPDF } from 'jspdf';
+import { App } from '@capacitor/app';
 import { StorageService } from './services/storage.service';
 import { CalculationResult, InterestType, TimeDifference } from './models';
+import { PdfShareService } from './services/pdf-share.service';
 
 @Component({
   selector: 'app-root',
@@ -14,7 +12,7 @@ import { CalculationResult, InterestType, TimeDifference } from './models';
   styleUrls: ['./app.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class AppComponent implements OnInit {
+export class AppComponent implements OnInit, OnDestroy {
   title = 'interest-calculator';
   myForm!: FormGroup;
   isLoading = false;
@@ -24,17 +22,29 @@ export class AppComponent implements OnInit {
   calculationResults: CalculationResult[] = [];
   interestTotal: number = 0;
   grandTotal: number = 0;
+  private appStateListener: any;
 
   constructor(
     private formBuilder: FormBuilder,
     private datePipe: DatePipe,
     private storageService: StorageService,
-    private cdr: ChangeDetectorRef
+    private cdr: ChangeDetectorRef,
+    private pdfShareService: PdfShareService
   ) {}
 
   async ngOnInit() {
     this.initializeForm();
-    await this.loadHistory();
+
+    // Listen for app resume to load history
+    this.appStateListener = await App.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        this.loadHistory();
+      }
+    });
+  }
+
+  ngOnDestroy() {
+    this.appStateListener?.remove();
   }
 
   async onSubmit(form: FormGroup) {
@@ -57,9 +67,9 @@ export class AppComponent implements OnInit {
       toDate
     );
 
-    if (timeDiff.years > 0) this.duration += timeDiff.years + "Y/";
-    if (timeDiff.months > 0) this.duration += timeDiff.months + "M/";
-    this.duration += timeDiff.days + "Days";
+    if (timeDiff.years > 0) this.duration += timeDiff.years + " year(s)/";
+    if (timeDiff.months > 0) this.duration += timeDiff.months + " month(s)/";
+    this.duration += timeDiff.days + " day(s)";
 
     this.interest = interestType === 'simple'
       ? this.calculateSimpleInterest(formValue.principalAmount, formValue.rate, timeDiff)
@@ -68,6 +78,7 @@ export class AppComponent implements OnInit {
     // Create calculation result
     const result: CalculationResult = {
       principalAmount: formValue.principalAmount,
+      rate: formValue.rate,
       duration: this.duration,
       interestAmount: this.interest - formValue.principalAmount,
       total: this.interest,
@@ -100,84 +111,26 @@ export class AppComponent implements OnInit {
       return;
     }
 
+    this.isLoading = true;
+    this.cdr.markForCheck();
+
     try {
-      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
-
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      const margin = 40;
-      const maxWidth = pageWidth - (margin * 2);
-      const lineHeight = 16;
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(16);
-      doc.text('Interest Calculator - Calculation History', margin, 50);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(11);
-      doc.text(`Generated: ${new Date().toLocaleString()}`, margin, 70);
-
-      let y = 100;
-
-      const lines: string[] = [
-        `Grand Total: ${this.grandTotal} (Interest: ${this.interestTotal})`,
-        ''
-      ];
-
-      for (const r of this.calculationResults) {
-        const meta = [
-          r.interestType ?? 'compound',
-          r.includeEndDate ? 'include end date' : 'exclude end date'
-        ].join(', ');
-
-        lines.push(
-          `From: ${r.date}${r.toDate ? `  To: ${r.toDate}` : ''}`,
-          `Principal: ₹${r.principalAmount}  Duration: ${r.duration}  (${meta})`,
-          `Interest: ₹${r.interestAmount}  Total: ₹${r.total}`,
-          '—'
-        );
-      }
-
-      for (const block of lines) {
-        const wrapped = doc.splitTextToSize(block, maxWidth);
-        for (const w of wrapped) {
-          if (y > pageHeight - margin) {
-            doc.addPage();
-            y = margin;
-          }
-          doc.text(w, margin, y);
-          y += lineHeight;
-        }
-      }
-
-      // Web fallback: open PDF in a new tab.
-      if (Capacitor.getPlatform() === 'web') {
-        const blob = doc.output('blob');
-        const url = URL.createObjectURL(blob);
-        window.open(url, '_blank');
-        setTimeout(() => URL.revokeObjectURL(url), 10_000);
-        return;
-      }
-
-      // Native: write to cache and share via OS share sheet.
-      const fileName = `interest-history-${Date.now()}.pdf`;
-      const dataUri = doc.output('datauristring');
-      const base64 = dataUri.split(',')[1] ?? '';
-
-      const writeResult = await Filesystem.writeFile({
-        path: fileName,
-        data: base64,
-        directory: Directory.Cache
-      });
-
-      await Share.share({
-        title: 'Interest calculation history',
-        text: 'Sharing interest calculation history PDF.',
-        url: writeResult.uri
-      });
+      await this.pdfShareService.shareHistoryAsPdf(this.calculationResults, this.interestTotal, this.grandTotal);
     } catch (error) {
       console.error('Error sharing PDF:', error);
+    } finally {
+      this.isLoading = false;
+      this.cdr.markForCheck();
     }
+  }
+
+  async deleteResult(index: number) {
+    const result = this.calculationResults[index];
+    this.interestTotal -= result.interestAmount;
+    this.grandTotal -= result.total;
+    this.calculationResults.splice(index, 1);
+    await this.saveHistory();
+    this.cdr.markForCheck();
   }
 
   // TrackBy function for *ngFor optimization

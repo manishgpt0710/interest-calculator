@@ -122,21 +122,28 @@
       </ion-card-header>
       <ion-card-content>
         <ion-list>
-          <ion-item *ngFor="let result of calculationResults; trackBy: trackByDate">
-            <ion-label>
-              <h3>{{result.date}}</h3>
-              <p>
-                Principal: ₹{{result.principalAmount}}
-                <br>Duration: {{result.duration}}
-                <span *ngIf="result.interestType"> ({{result.interestType}})</span>
-                <span *ngIf="result.includeEndDate"> +end</span>
-              </p>
-            </ion-label>
-            <ion-label slot="end" class="ion-text-end">
-              <h3>₹{{result.total}}</h3>
-              <p>Interest: ₹{{result.interestAmount}}</p>
-            </ion-label>
-          </ion-item>
+          <ion-item-sliding *ngFor="let result of calculationResults; let i = index; trackBy: trackByDate">
+            <ion-item>
+              <ion-label>
+                <h3>{{result.date}}</h3>
+                <p>
+                  Principal: ₹{{result.principalAmount}} @ {{result.rate}}% p.m.
+                  <br>Duration: {{result.duration}}
+                  <span *ngIf="result.interestType"> ({{result.interestType}})</span>
+                  <span *ngIf="result.includeEndDate"> +end</span>
+                </p>
+              </ion-label>
+              <ion-label slot="end" class="ion-text-end">
+                <h3>₹{{result.total}}</h3>
+                <p>Interest: ₹{{result.interestAmount}}</p>
+              </ion-label>
+            </ion-item>
+            <ion-item-options side="end">
+              <ion-item-option color="danger" (click)="deleteResult(i)">
+                <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+              </ion-item-option>
+            </ion-item-options>
+          </ion-item-sliding>
 
           <!-- Grand Total -->
           <ion-item color="light">
