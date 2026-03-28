@@ -1,4 +1,4 @@
-export type InterestType = 'simple' | 'compound';
+export type InterestType = 'Simple' | 'Compound';
 
 export interface CalculationResult {
     principalAmount: number;
@@ -6,7 +6,7 @@ export interface CalculationResult {
     duration: string;
     interestAmount: number;
     total: number;
-    date: string;
+    fromDate: string;
     toDate?: string;
     interestType?: InterestType;
     includeEndDate?: boolean;

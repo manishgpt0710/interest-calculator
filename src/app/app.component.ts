@@ -23,6 +23,16 @@ export class AppComponent implements OnInit, OnDestroy {
   interestTotal: number = 0;
   grandTotal: number = 0;
   private appStateListener: any;
+  private readonly MAX_HISTORY_SIZE = 20;
+  private todayStr = this.datePipe.transform(this.today, "yyyy-MM-dd", "IST", "en-US") || '';
+  private initialFormValues = {
+      interestType: 'Compound',
+      principalAmount: 10000,
+      rate: '1',
+      fromDate: this.todayStr,
+      toDate: this.todayStr,
+      includeEndDate: true
+    };
 
   constructor(
     private formBuilder: FormBuilder,
@@ -36,9 +46,20 @@ export class AppComponent implements OnInit, OnDestroy {
     this.initializeForm();
 
     // Listen for app resume to load history
-    this.appStateListener = await App.addListener('appStateChange', ({ isActive }) => {
+    this.appStateListener = await App.addListener('appStateChange', async ({ isActive }) => {
       if (isActive) {
-        this.loadHistory();
+        try {
+          await Promise.race([
+            this.loadHistory(),
+            new Promise((_, reject) =>
+              setTimeout(() => reject(new Error('Load timeout')), 3000)
+            )
+          ]);
+        } catch (error) {
+          console.warn('Background load failed, retrying:', error);
+          // Retry once after delay
+          setTimeout(() => this.loadHistory().catch(console.error), 1000);
+        }
       }
     });
   }
@@ -56,7 +77,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const formValue = form.value;
 
     const includeEndDate = Boolean(formValue.includeEndDate);
-    const interestType: InterestType = (formValue.interestType as InterestType) || 'compound';
+    const interestType: InterestType = (formValue.interestType as InterestType) || 'Compound';
 
     const fromDate = this.toDateOnly(new Date(formValue.fromDate));
     const toDateRaw = this.toDateOnly(new Date(formValue.toDate));
@@ -67,11 +88,17 @@ export class AppComponent implements OnInit, OnDestroy {
       toDate
     );
 
-    if (timeDiff.years > 0) this.duration += timeDiff.years + " year(s)/";
-    if (timeDiff.months > 0) this.duration += timeDiff.months + " month(s)/";
-    this.duration += timeDiff.days + " day(s)";
+    if (timeDiff.years > 0) {
+      this.duration = timeDiff.years > 1 ? timeDiff.years + " years " : timeDiff.years + " year ";
+    }
+    if (timeDiff.months > 0) {
+      this.duration += timeDiff.months > 1 ? timeDiff.months + " months " : timeDiff.months + " month ";
+    }
+    if (timeDiff.days > 0) {
+      this.duration += timeDiff.days > 1 ? timeDiff.days + " days" : timeDiff.days + " day";
+    }
 
-    this.interest = interestType === 'simple'
+    this.interest = interestType === 'Simple'
       ? this.calculateSimpleInterest(formValue.principalAmount, formValue.rate, timeDiff)
       : this.calculateCompoundInterest(formValue.principalAmount, formValue.rate, timeDiff);
 
@@ -82,14 +109,23 @@ export class AppComponent implements OnInit, OnDestroy {
       duration: this.duration,
       interestAmount: this.interest - formValue.principalAmount,
       total: this.interest,
-      date: formValue.fromDate,
+      fromDate: formValue.fromDate,
       toDate: formValue.toDate,
       interestType,
       includeEndDate
     };
 
     // Add to results array
-    this.calculationResults = [result, ...this.calculationResults];
+    this.calculationResults.unshift(result);
+
+    if (this.calculationResults.length > this.MAX_HISTORY_SIZE) {
+      const removed = this.calculationResults.pop();
+      if (removed) {
+        this.interestTotal -= removed.interestAmount;
+        this.grandTotal -= removed.total;
+      }
+    }
+
     this.interestTotal += result.interestAmount;
     this.grandTotal += result.total;
 
@@ -102,6 +138,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.calculationResults = [];
     this.interestTotal = 0;
     this.grandTotal = 0;
+    this.myForm.reset(this.initialFormValues);
     await this.storageService.clearHistory();
     this.cdr.markForCheck();
   }
@@ -135,19 +172,18 @@ export class AppComponent implements OnInit, OnDestroy {
 
   // TrackBy function for *ngFor optimization
   trackByDate(index: number, result: CalculationResult): string {
-    return `${result.date}-${index}`;
+    return `${result.fromDate}-${index}`;
   }
 
   // private methods start
   private initializeForm() {
-    const todayStr = this.datePipe.transform(this.today, "yyyy-MM-dd", "IST", "en-US") || '';
     this.myForm = this.formBuilder.group({
-      interestType: ['compound', Validators.required],
-      principalAmount: [10000, Validators.required],
-      rate: ['1', Validators.required],
-      fromDate: [todayStr, Validators.required],
-      toDate: [todayStr, Validators.required],
-      includeEndDate: [true]
+      interestType: [this.initialFormValues.interestType, Validators.required],
+      principalAmount: [this.initialFormValues.principalAmount, Validators.required],
+      rate: [this.initialFormValues.rate, Validators.required],
+      fromDate: [this.initialFormValues.fromDate, Validators.required],
+      toDate: [this.initialFormValues.toDate, Validators.required],
+      includeEndDate: [this.initialFormValues.includeEndDate]
     });
   }
 
@@ -162,7 +198,11 @@ export class AppComponent implements OnInit, OnDestroy {
       this.calculationResults = results;
       this.interestTotal = totals.interestTotal;
       this.grandTotal = totals.grandTotal;
-      this.cdr.markForCheck();
+
+      // Schedule change detection after data is set
+      setTimeout(() => {
+        this.cdr.markForCheck();
+      }, 0);
     } catch (error) {
       console.error('Error loading history:', error);
     } finally {

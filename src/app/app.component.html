@@ -11,10 +11,10 @@
         <!-- Interest Type (pill selector) -->
         <ion-item class="interest-type-item">
           <ion-segment formControlName="interestType" class="interest-type-segment">
-            <ion-segment-button value="simple">
+            <ion-segment-button value="Simple" (click)="clearHistory()">
               <ion-label>Simple</ion-label>
             </ion-segment-button>
-            <ion-segment-button value="compound">
+            <ion-segment-button value="Compound" (click)="clearHistory()">
               <ion-label>Compound</ion-label>
             </ion-segment-button>
           </ion-segment>
@@ -26,6 +26,7 @@
           <ion-input
             type="number"
             formControlName="principalAmount"
+            aria-label="Principal Amount"
             placeholder="Enter principal amount">
           </ion-input>
         </ion-item>
@@ -43,6 +44,7 @@
             type="number"
             step="0.01"
             formControlName="rate"
+            aria-label="Monthly Interest Rate"
             placeholder="Enter interest rate">
           </ion-input>
         </ion-item>
@@ -58,7 +60,9 @@
           <ion-label position="stacked">From Date (dd-mm-yyyy)</ion-label>
           <ion-input
             type="date"
-            formControlName="fromDate">
+            formControlName="fromDate"
+            aria-label="From Date"
+            placeholder="Select start date">
           </ion-input>
         </ion-item>
         <ion-item lines="none" *ngIf="myForm.get('fromDate')?.invalid &&
@@ -73,7 +77,9 @@
           <ion-label position="stacked">To Date (dd-mm-yyyy)</ion-label>
           <ion-input
             type="date"
-            formControlName="toDate">
+            formControlName="toDate"
+            aria-label="To Date"
+            placeholder="Select end date">
           </ion-input>
         </ion-item>
         <ion-item lines="none" *ngIf="myForm.get('toDate')?.invalid &&
@@ -85,17 +91,30 @@
         <!-- Include end date toggle -->
         <ion-item lines="none">
           <ion-label>Include end date in calculation</ion-label>
-          <ion-toggle formControlName="includeEndDate" slot="end"></ion-toggle>
+          <ion-toggle
+            aria-label="Include end date"
+            formControlName="includeEndDate"
+            slot="end"></ion-toggle>
         </ion-item>
       </ion-list>
 
-      <ion-button
-        expand="block"
-        type="submit"
-        [disabled]="myForm.invalid"
-        class="ion-margin-top">
-        Calculate Interest
-      </ion-button>
+      <ion-row>
+        <ion-col size="6">
+          <ion-button
+            expand="block"
+            type="submit"
+            [disabled]="myForm.invalid">
+            Calculate
+          </ion-button>
+        </ion-col>
+        <ion-col size="6">
+          <ion-button
+            expand="block"
+            (click)="clearHistory()">
+            Clear
+          </ion-button>
+        </ion-col>
+      </ion-row>
     </form>
 
     <!-- Calculation Results -->
@@ -125,12 +144,10 @@
           <ion-item-sliding *ngFor="let result of calculationResults; let i = index; trackBy: trackByDate">
             <ion-item>
               <ion-label>
-                <h3>{{result.date}}</h3>
+                <h3>{{result.fromDate}}</h3>
                 <p>
                   Principal: ₹{{result.principalAmount}} @ {{result.rate}}% p.m.
                   <br>Duration: {{result.duration}}
-                  <span *ngIf="result.interestType"> ({{result.interestType}})</span>
-                  <span *ngIf="result.includeEndDate"> +end</span>
                 </p>
               </ion-label>
               <ion-label slot="end" class="ion-text-end">
